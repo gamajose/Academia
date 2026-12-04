@@ -39,3 +39,8 @@ apps/mobile/.flutter-plugins-dependencies
 
 # Media uploads and local files
 files/
+
+
+# Segredos locais de infraestrutura (Kubernetes / tokens)
+HEADLAMP_TOKEN.txt
+k8s/00-namespace-secrets.yaml

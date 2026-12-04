@@ -2022,3 +2022,200 @@ html[data-admin-theme="dark"] .pill-today-received {
     padding-bottom: 4px;
   }
 }
+
+
+/* Pendencia medica e aba Anexo no cadastro de alunos */
+.student-form-tab.hidden {
+  display: none !important;
+}
+
+.medical-pendency-box {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line, #e2e8f0);
+  background: rgba(245, 158, 11, 0.06);
+}
+
+.medical-checkbox-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+  margin: 0;
+}
+
+.medical-checkbox-label input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  accent-color: var(--accent, #e55342);
+  flex-shrink: 0;
+}
+
+.medical-checkbox-label span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.medical-checkbox-label small {
+  color: var(--muted, #64748b);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.medical-certificate-toggle-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--line, #e2e8f0);
+  background: var(--surface-soft, #f8fafc);
+  margin-bottom: 14px;
+}
+
+.medical-certificate-toggle-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.medical-certificate-toggle-copy small {
+  color: var(--muted, #64748b);
+  font-size: 12px;
+}
+
+.medical-certificate-toggle-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.medical-certificate-fields.hidden {
+  display: none !important;
+}
+
+.medical-upload-box {
+  margin-top: 12px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px dashed var(--line-strong, #cbd5e1);
+  background: var(--surface, #ffffff);
+}
+
+.medical-upload-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.medical-upload-header > div:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.medical-upload-header small {
+  color: var(--muted, #64748b);
+  font-size: 12px;
+}
+
+.medical-upload-buttons {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.medical-cert-preview {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line, #e2e8f0);
+  background: var(--surface-soft, #f8fafc);
+}
+
+.medical-cert-preview.hidden {
+  display: none !important;
+}
+
+.medical-cert-thumb {
+  width: 64px;
+  height: 64px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--line, #e2e8f0);
+}
+
+.medical-cert-pdf-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 10px;
+  background: #dc2626;
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  flex-shrink: 0;
+}
+
+.medical-cert-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.medical-cert-meta strong {
+  font-size: 13px;
+  word-break: break-word;
+}
+
+.medical-cert-open-link {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent, #e55342);
+  text-decoration: underline;
+}
+
+.student-view-attachment-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.medical-view-download-link {
+  align-self: flex-start;
+  text-decoration: none;
+}
+
+html[data-admin-theme="dark"] .medical-pendency-box {
+  border-color: #36506b;
+  background: rgba(245, 158, 11, 0.1);
+}
+
+html[data-admin-theme="dark"] .medical-certificate-toggle-card,
+html[data-admin-theme="dark"] .medical-cert-preview {
+  border-color: #29445d;
+  background: #102030;
+}
+
+html[data-admin-theme="dark"] .medical-upload-box {
+  border-color: #36506b;
+  background: #0d1a27;
+}
+
+html[data-admin-theme="dark"] .medical-cert-open-link {
+  color: #38bdf8;
+}
