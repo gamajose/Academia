@@ -1,5 +1,11 @@
 Changelog
 
+0.10.0
+- Adicionado streaming sob demanda de vídeos de exercícios diretamente do Google Drive (nuvem) via GET/HEAD /api/training/drive-media/<id>.mp4 com suporte a HTTP Range (206 Partial Content), ETag, Cache-Control e allowlist baseada na biblioteca de exercícios.
+- Adicionado importador e sincronizador de exercícios a partir de pasta pública do Google Drive (npm run import:exercise-drive e POST /api/training/exercises/sync-drive) sem necessidade de baixar vídeos para o disco local.
+- Atualizado o player de treinos (training-media.js e training.js) e o proxy web (site_server.py) para suportar links e streaming do Google Drive com Range/HEAD.
+- Corrigida referência ausente de uploadRoot em scripts/import-exercise-media.js.
+
 0.9.0
 - Adicionada opção "Esse aluno possui pendências médicas?" em Dados pessoais no cadastro de aluno.
 - Adicionada aba dinâmica "Anexo" com controle "Possui atestado médico?", upload seguro de PDF/imagem (até 10 MB), emissão, validade, médico/CRM e observações.
