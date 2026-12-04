@@ -1,5 +1,9 @@
+const Busboy = require('busboy');
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
 const { recordAudit } = require('../lib/audit');
-const { digits, nullable, validEmail, validPhone } = require('../lib/memberValidation');
+const { digits, nullable, validEmail, validPhone, medicalAttachmentSignatureMatches, safeUploadLocation } = require('../lib/memberValidation');
 const { hashPassword, validatePassword } = require('../lib/security');
 const { sendTransactionalEmail } = require('../lib/mailer');
 const { createPixPayment, getMercadoPagoPayment, createPaypalOrder, capturePaypalOrder } = require('../lib/paymentProviders');
@@ -8,6 +12,107 @@ const { sanitizeRichFields } = require('../lib/richContent');
 const { ensureOfflineCredential } = require('./accessRoutes');
 
 const ADMIN_DEFAULT_STUDENT_PASSWORD = process.env.ADMIN_DEFAULT_STUDENT_PASSWORD || 'Lobo1234';
+const MAX_MEDICAL_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+const MEDICAL_ATTACHMENT_TYPES = {
+  'application/pdf': 'pdf',
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp'
+};
+const medicalUploadRoot = path.resolve(process.env.EDITOR_UPLOAD_DIR || path.resolve(__dirname, '../../web/uploads'));
+
+function handleMedicalAttachmentUpload(req, res, helpers) {
+  const { send } = helpers;
+  if (!String(req.headers['content-type'] || '').toLowerCase().startsWith('multipart/form-data')) {
+    return send(res, 415, { error: 'multipart_obrigatorio' });
+  }
+  const contentLength = Number(req.headers['content-length'] || 0);
+  if (contentLength && contentLength > MAX_MEDICAL_ATTACHMENT_BYTES + 1024 * 1024) {
+    return send(res, 413, { error: 'arquivo_muito_grande' });
+  }
+
+  return new Promise((resolve) => {
+    let settled = false;
+    let filePath = null;
+    let fileName = null;
+    let originalName = null;
+    let fileMime = null;
+    let fileSize = 0;
+    let fileError = null;
+    let writeDone = Promise.resolve();
+
+    const finish = async (status, data) => {
+      if (settled) return;
+      settled = true;
+      if (status !== 201 && filePath) {
+        await fs.promises.unlink(filePath).catch(() => {});
+      }
+      resolve(send(res, status, data));
+    };
+
+    let parser;
+    try {
+      parser = Busboy({
+        headers: req.headers,
+        limits: { fileSize: MAX_MEDICAL_ATTACHMENT_BYTES, files: 1, fields: 4 }
+      });
+    } catch (_) {
+      return finish(400, { error: 'upload_invalido' });
+    }
+
+    parser.on('file', (fieldName, file, info) => {
+      if (fieldName !== 'file' || fileName) {
+        file.resume();
+        return;
+      }
+      const extension = MEDICAL_ATTACHMENT_TYPES[info.mimeType];
+      if (!extension) {
+        fileError = 'formato_de_anexo_invalido';
+        file.resume();
+        return;
+      }
+      fileMime = info.mimeType;
+      originalName = String(info.filename || `atestado.${extension}`).replace(/[\r\n]/g, '').slice(0, 180);
+      fileName = `medical-${crypto.randomUUID()}.${extension}`;
+      filePath = path.join(medicalUploadRoot, fileName);
+      const output = fs.createWriteStream(filePath, { flags: 'wx' });
+      writeDone = new Promise((resolveWrite, rejectWrite) => {
+        output.once('finish', resolveWrite);
+        output.once('error', rejectWrite);
+        file.once('error', rejectWrite);
+      });
+      file.on('data', (chunk) => { fileSize += chunk.length; });
+      file.once('limit', () => { fileError = 'arquivo_muito_grande'; });
+      file.pipe(output);
+    });
+    parser.once('filesLimit', () => { fileError = 'apenas_um_arquivo_por_vez'; });
+    parser.once('error', () => { fileError = fileError || 'upload_invalido'; });
+    parser.once('finish', async () => {
+      try {
+        await writeDone;
+        if (fileError) return finish(400, { error: fileError });
+        if (!fileName || !filePath) return finish(400, { error: 'arquivo_obrigatorio' });
+        if (fileSize < 1 || fileSize > MAX_MEDICAL_ATTACHMENT_BYTES) return finish(400, { error: 'arquivo_muito_grande' });
+        const content = await fs.promises.readFile(filePath);
+        if (!medicalAttachmentSignatureMatches(content, fileMime)) {
+          return finish(400, { error: 'arquivo_invalido' });
+        }
+        return finish(201, {
+          location: `/uploads/${fileName}`,
+          name: originalName || fileName,
+          mime_type: fileMime,
+          size_bytes: fileSize
+        });
+      } catch (_) {
+        return finish(500, { error: 'falha_no_upload' });
+      }
+    });
+
+    fs.promises.mkdir(medicalUploadRoot, { recursive: true })
+      .then(() => req.pipe(parser))
+      .catch(() => finish(500, { error: 'pasta_de_upload_indisponivel' }));
+  });
+}
 
 function code() {
   return `ACAD-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
@@ -16,6 +121,12 @@ function code() {
 async function handleMemberDetailRoutes(req, res, user, url, helpers) {
   const { send, body, query } = helpers;
 
+  if (req.method === 'POST' && url.pathname === '/api/members/detail/medical-attachment') {
+    const allowedRoles = ['owner', 'admin', 'staff'];
+    if (!user || !allowedRoles.includes(user.role)) return send(res, 403, { error: 'sem_permissao' });
+    return handleMedicalAttachmentUpload(req, res, helpers);
+  }
+
   if (req.method === 'GET' && url.pathname === '/api/members/detail') {
     const result = await query(
       `SELECT m.id, m.name, m.email, m.phone, m.phone_country_code, m.status, m.photo_url, m.birth_date,
@@ -23,6 +134,11 @@ async function handleMemberDetailRoutes(req, res, user, url, helpers) {
         m.address_complement, m.neighborhood, m.city, m.state, m.country,
         m.emergency_contact, m.emergency_contact_name, m.emergency_contact_phone,
         m.allergies, m.medical_notes, m.nutrition_notes, m.objective, m.notes,
+        m.has_medical_pendency, m.has_medical_certificate, m.medical_certificate_url,
+        m.medical_certificate_name, m.medical_certificate_mime,
+        m.medical_certificate_issued_at::text AS medical_certificate_issued_at,
+        m.medical_certificate_expires_at::text AS medical_certificate_expires_at,
+        m.medical_certificate_doctor, m.medical_certificate_notes,
         m.due_day, m.enrollment_date::text AS enrollment_date,
         ms.id AS membership_id, ms.status AS membership_status, ms.plan_id,
         ms.starts_at::text AS starts_at, ms.due_day AS membership_due_day,
@@ -49,7 +165,7 @@ async function handleMemberDetailRoutes(req, res, user, url, helpers) {
   if (req.method === 'POST' && url.pathname === '/api/members/detail/save') {
     const input = await body(req);
     let rich;
-    try { rich = sanitizeRichFields(input, ['allergies', 'medical_notes', 'nutrition_notes', 'objective', 'notes']); } catch (error) { return send(res, 400, { error: error.code || 'conteudo_invalido', field: error.field }); }
+    try { rich = sanitizeRichFields(input, ['allergies', 'medical_notes', 'nutrition_notes', 'objective', 'notes', 'medical_certificate_notes']); } catch (error) { return send(res, 400, { error: error.code || 'conteudo_invalido', field: error.field }); }
     if (!input.name) return send(res, 400, { error: 'nome_obrigatorio' });
     if (!validEmail(input.email)) return send(res, 400, { error: 'email_invalido' });
 
@@ -93,6 +209,15 @@ async function handleMemberDetailRoutes(req, res, user, url, helpers) {
       nutrition_notes: nullable(rich.nutrition_notes),
       objective: nullable(rich.objective),
       notes: nullable(rich.notes),
+      has_medical_pendency: Boolean(input.has_medical_pendency),
+      has_medical_certificate: Boolean(input.has_medical_pendency) && Boolean(input.has_medical_certificate),
+      medical_certificate_url: Boolean(input.has_medical_pendency) && Boolean(input.has_medical_certificate) ? safeUploadLocation(input.medical_certificate_url) : null,
+      medical_certificate_name: Boolean(input.has_medical_pendency) && Boolean(input.has_medical_certificate) ? nullable(input.medical_certificate_name) : null,
+      medical_certificate_mime: Boolean(input.has_medical_pendency) && Boolean(input.has_medical_certificate) ? nullable(input.medical_certificate_mime) : null,
+      medical_certificate_issued_at: Boolean(input.has_medical_pendency) && Boolean(input.has_medical_certificate) && input.medical_certificate_issued_at ? String(input.medical_certificate_issued_at).slice(0, 10) : null,
+      medical_certificate_expires_at: Boolean(input.has_medical_pendency) && Boolean(input.has_medical_certificate) && input.medical_certificate_expires_at ? String(input.medical_certificate_expires_at).slice(0, 10) : null,
+      medical_certificate_doctor: Boolean(input.has_medical_pendency) && Boolean(input.has_medical_certificate) ? nullable(input.medical_certificate_doctor) : null,
+      medical_certificate_notes: Boolean(input.has_medical_pendency) ? nullable(rich.medical_certificate_notes) : null,
       enrollment_date: input.enrollment_date
         ? String(input.enrollment_date).slice(0, 10)
         : (input.starts_at ? String(input.starts_at).slice(0, 10) : new Date().toISOString().slice(0, 10)),
@@ -108,7 +233,10 @@ async function handleMemberDetailRoutes(req, res, user, url, helpers) {
       values.neighborhood, values.city, values.state, values.country, values.emergency_contact,
       values.emergency_contact_name, values.emergency_contact_phone, values.allergies,
       values.medical_notes, values.nutrition_notes, values.objective, values.notes,
-      values.enrollment_date, values.due_day
+      values.enrollment_date, values.due_day,
+      values.has_medical_pendency, values.has_medical_certificate, values.medical_certificate_url,
+      values.medical_certificate_name, values.medical_certificate_mime, values.medical_certificate_issued_at,
+      values.medical_certificate_expires_at, values.medical_certificate_doctor, values.medical_certificate_notes
     ];
 
     let result;
@@ -119,7 +247,10 @@ async function handleMemberDetailRoutes(req, res, user, url, helpers) {
           address=$11,postal_code=$12,street=$13,address_number=$14,address_complement=$15,
           neighborhood=$16,city=$17,state=$18,country=$19,emergency_contact=$20,
           emergency_contact_name=$21,emergency_contact_phone=$22,allergies=$23,medical_notes=$24,
-          nutrition_notes=$25,objective=$26,notes=$27,enrollment_date=$28,due_day=$29,updated_at=now()
+          nutrition_notes=$25,objective=$26,notes=$27,enrollment_date=$28,due_day=$29,
+          has_medical_pendency=$30,has_medical_certificate=$31,medical_certificate_url=$32,
+          medical_certificate_name=$33,medical_certificate_mime=$34,medical_certificate_issued_at=$35,
+          medical_certificate_expires_at=$36,medical_certificate_doctor=$37,medical_certificate_notes=$38,updated_at=now()
          WHERE id=$1 AND gym_id=$2
          RETURNING id,name,email,phone,status,cpf,rg,due_day,enrollment_date::text AS enrollment_date`,
         [input.member_id, ...params]
@@ -130,9 +261,13 @@ async function handleMemberDetailRoutes(req, res, user, url, helpers) {
           gym_id,name,email,phone,phone_country_code,birth_date,document,cpf,rg,address,
           postal_code,street,address_number,address_complement,neighborhood,city,state,country,
           emergency_contact,emergency_contact_name,emergency_contact_phone,allergies,medical_notes,
-          nutrition_notes,objective,notes,enrollment_date,due_day
+          nutrition_notes,objective,notes,enrollment_date,due_day,
+          has_medical_pendency,has_medical_certificate,medical_certificate_url,
+          medical_certificate_name,medical_certificate_mime,medical_certificate_issued_at,
+          medical_certificate_expires_at,medical_certificate_doctor,medical_certificate_notes
         ) VALUES (
-          $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28
+          $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,
+          $29,$30,$31,$32,$33,$34,$35,$36,$37
         ) RETURNING id,name,email,phone,status,cpf,rg,due_day,enrollment_date::text AS enrollment_date`,
         params
       );
@@ -365,5 +500,9 @@ async function handleMemberDetailRoutes(req, res, user, url, helpers) {
   return false;
 }
 
-module.exports = { handleMemberDetailRoutes };
+module.exports = {
+  handleMemberDetailRoutes,
+  medicalAttachmentSignatureMatches,
+  safeUploadLocation
+};
 

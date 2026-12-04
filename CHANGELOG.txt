@@ -1,5 +1,12 @@
 Changelog
 
+0.9.0
+- Adicionada opção "Esse aluno possui pendências médicas?" em Dados pessoais no cadastro de aluno.
+- Adicionada aba dinâmica "Anexo" com controle "Possui atestado médico?", upload seguro de PDF/imagem (até 10 MB), emissão, validade, médico/CRM e observações.
+- Adicionada migration 068_member_medical_attachments.sql e endpoint POST /api/members/detail/medical-attachment.
+- Adicionada visualização da pendência médica/atestado no perfil do aluno e badge nos cards de alunos.
+- Adicionadas regras de fluxo Git (branch dedicada, versionamento, PR e merge para main).
+
 0.3.0
 - Adicionado painel web operacional em HTML, CSS e JavaScript.
 - Painel passou a realizar login com token.

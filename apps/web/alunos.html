@@ -7,7 +7,7 @@
   <title>Alunos - Academia LOBO</title>
   <link rel="stylesheet" href="./styles.css?v=20261006-4" />
   <link rel="stylesheet" href="./theme-modern.css?v=20261006-4" />
-  <link rel="stylesheet" href="./product-layout.css?v=20261006-8" />
+  <link rel="stylesheet" href="./product-layout.css?v=20261203-1" />
   <link rel="stylesheet" href="./access-credential.css?v=20260719-1" />
   <link rel="stylesheet" href="./admin-compact-pages.css?v=20260716-3" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/intl-tel-input@25.3.1/build/css/intlTelInput.css" />
@@ -85,6 +85,7 @@
         <button type="button" class="student-form-tab" data-student-tab="emergency" role="tab" aria-selected="false" aria-controls="student-tab-panel-emergency"><span class="tab-label-desktop">Contato de emergência</span><span class="tab-label-mobile">Emergência</span></button>
         <button type="button" class="student-form-tab" data-student-tab="address" role="tab" aria-selected="false" aria-controls="student-tab-panel-address"><span class="tab-label-desktop">Endereço</span><span class="tab-label-mobile">Endereço</span></button>
         <button type="button" class="student-form-tab" data-student-tab="health" role="tab" aria-selected="false" aria-controls="student-tab-panel-health"><span class="tab-label-desktop">Saúde, objetivos e observações</span><span class="tab-label-mobile">Saúde</span></button>
+        <button type="button" class="student-form-tab student-form-tab-attachment hidden" id="student-tab-btn-attachments" data-student-tab="attachments" role="tab" aria-selected="false" aria-controls="student-tab-panel-attachments"><span class="tab-label-desktop">Anexo</span><span class="tab-label-mobile">Anexo</span></button>
       </div>
 
       <section class="form-section student-form-panel" id="student-tab-panel-personal" role="tabpanel">
@@ -100,6 +101,15 @@
           <div class="field"><label for="student-enrollment-date">Data da matrícula</label><input id="student-enrollment-date" type="date" /></div>
           <div class="field"><label for="student-due-day">Dia do vencimento mensal</label><input id="student-due-day" type="number" min="1" max="31" placeholder="Ex: 13" /></div>
           <div class="field"><label for="student-plan">Plano da academia</label><select id="student-plan"><option value="">Carregando planos...</option></select></div>
+        </div>
+        <div class="medical-pendency-box">
+          <label class="medical-checkbox-label" for="student-has-medical-pendency">
+            <input id="student-has-medical-pendency" type="checkbox" />
+            <span>
+              <strong>Esse aluno possui pendências médicas?</strong>
+              <small>Ao marcar esta opção, a aba <b>Anexo</b> será liberada para registrar o atestado médico, validade e observações.</small>
+            </span>
+          </label>
         </div>
       </section>
 
@@ -180,6 +190,62 @@
         <div class="rich-field"><label for="student-notes">Observações internas</label><textarea id="student-notes" class="rich-editor" data-placeholder="Adicione notas internas para a equipe."></textarea></div>
       </section>
 
+      <section class="form-section student-form-panel hidden" id="student-tab-panel-attachments" role="tabpanel">
+        <p class="section-help" style="margin-top:0;">Registre aqui se o aluno já entregou atestado médico, anexe o documento (PDF ou imagem) e adicione observações para os instrutores.</p>
+        <div class="medical-certificate-toggle-card">
+          <div class="medical-certificate-toggle-copy">
+            <strong>Possui atestado médico?</strong>
+            <small>Marque caso o aluno possua atestado ou liberação médica para anexar ao cadastro.</small>
+          </div>
+          <div class="medical-certificate-toggle-actions" role="group" aria-label="Possui atestado médico?">
+            <input id="student-has-medical-certificate" type="checkbox" class="sr-only" />
+            <button type="button" id="student-cert-yes-btn" class="mini-button secondary" aria-pressed="false">Sim, possui atestado</button>
+            <button type="button" id="student-cert-no-btn" class="mini-button current" aria-pressed="true">Ainda não possui</button>
+          </div>
+        </div>
+
+        <div id="student-medical-certificate-fields" class="medical-certificate-fields hidden">
+          <div class="form-grid three">
+            <div class="field">
+              <label for="student-medical-cert-issued">Data de emissão</label>
+              <input id="student-medical-cert-issued" type="date" />
+            </div>
+            <div class="field">
+              <label for="student-medical-cert-expires">Validade do atestado</label>
+              <input id="student-medical-cert-expires" type="date" />
+            </div>
+            <div class="field">
+              <label for="student-medical-cert-doctor">Médico responsável / CRM</label>
+              <input id="student-medical-cert-doctor" maxlength="120" placeholder="Ex.: Dr. Carlos Silva · CRM-MG 12345" />
+            </div>
+          </div>
+
+          <div class="medical-upload-box">
+            <input id="student-medical-cert-url" type="hidden" />
+            <input id="student-medical-cert-name" type="hidden" />
+            <input id="student-medical-cert-mime" type="hidden" />
+            <input id="student-medical-cert-file" type="file" accept=".pdf,application/pdf,image/jpeg,image/png,image/webp" class="sr-only" />
+            <div class="medical-upload-header">
+              <div>
+                <strong>Arquivo do atestado médico</strong>
+                <small>Formatos aceitos: PDF, JPG, PNG ou WEBP (até 10 MB).</small>
+              </div>
+              <div class="medical-upload-buttons">
+                <button type="button" class="button secondary mini-action-btn" id="student-medical-cert-pick">Selecionar arquivo</button>
+                <button type="button" class="button secondary mini-action-btn hidden" id="student-medical-cert-remove">Remover anexo</button>
+              </div>
+            </div>
+            <p class="status-line" id="student-medical-cert-status" aria-live="polite"></p>
+            <div id="student-medical-cert-preview" class="medical-cert-preview hidden"></div>
+          </div>
+        </div>
+
+        <div class="rich-field" style="margin-top: 14px;">
+          <label for="student-medical-cert-notes">Observações sobre a pendência / atestado médico</label>
+          <textarea id="student-medical-cert-notes" class="rich-editor" data-placeholder="Descreva restrições médicas, recomendações do médico, prazo de entrega ou orientações para o treino."></textarea>
+        </div>
+      </section>
+
       <div class="form-actions student-modal-actions">
         <button class="secondary" type="button" id="cancel-student-button">Cancelar</button>
         <button type="submit" id="save-student-button">Salvar</button>
@@ -226,6 +292,7 @@
               <button type="button" class="student-view-info-tab" data-student-info-tab="allergies" role="tab" aria-selected="false"><span class="tab-label-desktop">Alergias e restrições</span><span class="tab-label-mobile">Alergias</span></button>
               <button type="button" class="student-view-info-tab" data-student-info-tab="medical" role="tab" aria-selected="false"><span class="tab-label-desktop">Observações clínicas</span><span class="tab-label-mobile">Clínicas</span></button>
               <button type="button" class="student-view-info-tab" data-student-info-tab="notes" role="tab" aria-selected="false"><span class="tab-label-desktop">Observações internas</span><span class="tab-label-mobile">Internas</span></button>
+              <button type="button" class="student-view-info-tab" data-student-info-tab="attachments" role="tab" aria-selected="false"><span class="tab-label-desktop">Anexo</span><span class="tab-label-mobile">Anexo</span></button>
             </div>
           <div class="student-view-info-tab-panels">
             <div class="student-view-info objective" id="student-info-panel-objective">
@@ -243,6 +310,10 @@
             <div class="student-view-info notes hidden" id="student-info-panel-notes">
               <span>Observações internas</span>
               <p id="student-view-notes">-</p>
+            </div>
+            <div class="student-view-info attachments hidden" id="student-info-panel-attachments">
+              <span>Pendência médica e atestado</span>
+              <div id="student-view-attachments">Nenhuma pendência médica registrada.</div>
             </div>
           </div>
         </div>
@@ -317,6 +388,6 @@
   <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.4/build/qrcode.min.js"></script>
 <script src="./rich-editor.js"></script>
 <script src="./icon-utils.js"></script>
-<script src="./alunos.js?v=20261006-4"></script>
+<script src="./alunos.js?v=20261203-1"></script>
 </body>
 </html>

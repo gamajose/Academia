@@ -643,6 +643,7 @@ async function openStudentView(item) {
   $('student-view-allergies').textContent = plainText(item.allergies);
   $('student-view-medical').textContent = plainText(item.medical_notes);
   $('student-view-notes').textContent = plainText(item.notes);
+  renderStudentViewAttachments(item);
   const photo = $('student-view-photo');
   photo.hidden = !item.photo_url;
   photo.src = item.photo_url || '';
@@ -764,7 +765,7 @@ function render() {
       </div>
       <span class="student-card-email">${item.email || 'Sem e-mail'}</span>
       <span class="student-card-phone">${item.phone ? formatPhone(item.phone) : 'Sem telefone'}</span>
-      <span class="student-card-tags">${overdue > 0 ? `<span class="badge bad">Em atraso ${brl(overdue)}</span>` : ''}<span class="student-info-chip ${item.training_plan_id ? 'has-content' : 'empty-content'}">${item.training_plan_id ? `Ficha ativa · ${item.training_exercise_count || 0} exercício(s)` : 'Sem ficha ativa'}</span><span class="student-info-chip ${item.latest_assessment_date ? 'has-history' : 'empty-content'}">${item.latest_assessment_date ? `Histórico desde ${dateOnly(item.latest_assessment_date)}` : 'Sem histórico de avaliação'}</span></span>`;
+      <span class="student-card-tags">${overdue > 0 ? `<span class="badge bad">Em atraso ${brl(overdue)}</span>` : ''}${item.has_medical_pendency ? `<span class="badge ${item.has_medical_certificate && item.medical_certificate_url ? 'ok' : 'warn'}">${item.has_medical_certificate && item.medical_certificate_url ? 'Atestado anexado' : 'Pendência médica'}</span>` : ''}<span class="student-info-chip ${item.training_plan_id ? 'has-content' : 'empty-content'}">${item.training_plan_id ? `Ficha ativa · ${item.training_exercise_count || 0} exercício(s)` : 'Sem ficha ativa'}</span><span class="student-info-chip ${item.latest_assessment_date ? 'has-history' : 'empty-content'}">${item.latest_assessment_date ? `Histórico desde ${dateOnly(item.latest_assessment_date)}` : 'Sem histórico de avaliação'}</span></span>`;
 
     const statusDot = main.querySelector('.status-toggle-dot');
     statusDot?.addEventListener('click', (event) => {
@@ -928,6 +929,9 @@ function selectPhoneCountry(countryCode) {
 }
 
 function setStudentFormTab(tabKey) {
+  if (tabKey === 'attachments' && !$('student-has-medical-pendency')?.checked) {
+    tabKey = 'personal';
+  }
   document.querySelectorAll('.student-form-tab').forEach((tab) => {
     const isActive = tab.dataset.studentTab === tabKey;
     tab.classList.toggle('active', isActive);
@@ -936,6 +940,165 @@ function setStudentFormTab(tabKey) {
   document.querySelectorAll('.student-form-panel').forEach((panel) => {
     panel.classList.toggle('hidden', panel.id !== `student-tab-panel-${tabKey}`);
   });
+}
+
+function syncMedicalPendencyTab(enabled) {
+  const isEnabled = Boolean(enabled);
+  const checkbox = $('student-has-medical-pendency');
+  if (checkbox) checkbox.checked = isEnabled;
+  const tabBtn = $('student-tab-btn-attachments');
+  if (tabBtn) tabBtn.classList.toggle('hidden', !isEnabled);
+  const panel = $('student-tab-panel-attachments');
+  if (!isEnabled && panel && !panel.classList.contains('hidden')) {
+    setStudentFormTab('personal');
+  }
+}
+
+function syncMedicalCertificateState(enabled) {
+  const isEnabled = Boolean(enabled);
+  const checkbox = $('student-has-medical-certificate');
+  if (checkbox) checkbox.checked = isEnabled;
+  const fields = $('student-medical-certificate-fields');
+  if (fields) fields.classList.toggle('hidden', !isEnabled);
+  const yesBtn = $('student-cert-yes-btn');
+  const noBtn = $('student-cert-no-btn');
+  if (yesBtn) {
+    yesBtn.classList.toggle('current', isEnabled);
+    yesBtn.classList.toggle('secondary', !isEnabled);
+    yesBtn.setAttribute('aria-pressed', String(isEnabled));
+  }
+  if (noBtn) {
+    noBtn.classList.toggle('current', !isEnabled);
+    noBtn.classList.toggle('secondary', isEnabled);
+    noBtn.setAttribute('aria-pressed', String(!isEnabled));
+  }
+}
+
+function renderMedicalCertificatePreview({ url = '', name = '', mime = '' } = {}) {
+  setValue('student-medical-cert-url', url || '');
+  setValue('student-medical-cert-name', name || '');
+  setValue('student-medical-cert-mime', mime || '');
+  const preview = $('student-medical-cert-preview');
+  const removeBtn = $('student-medical-cert-remove');
+  const pickBtn = $('student-medical-cert-pick');
+  if (!preview) return;
+  preview.replaceChildren();
+  if (!url) {
+    preview.classList.add('hidden');
+    removeBtn?.classList.add('hidden');
+    if (pickBtn) pickBtn.textContent = 'Selecionar arquivo';
+    return;
+  }
+  preview.classList.remove('hidden');
+  removeBtn?.classList.remove('hidden');
+  if (pickBtn) pickBtn.textContent = 'Trocar arquivo';
+
+  const isImage = /^image\//i.test(mime) || /\.(jpg|jpeg|png|webp)$/i.test(url);
+  if (isImage) {
+    const img = document.createElement('img');
+    img.src = url;
+    img.alt = name || 'Atestado médico';
+    img.className = 'medical-cert-thumb';
+    preview.appendChild(img);
+  } else {
+    const badge = document.createElement('span');
+    badge.className = 'medical-cert-pdf-badge';
+    badge.textContent = 'PDF';
+    preview.appendChild(badge);
+  }
+
+  const meta = document.createElement('div');
+  meta.className = 'medical-cert-meta';
+  const title = document.createElement('strong');
+  title.textContent = name || url.split('/').pop() || 'Atestado médico';
+  const link = document.createElement('a');
+  link.href = url;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  link.className = 'medical-cert-open-link';
+  link.textContent = isImage ? 'Abrir imagem em nova aba' : 'Abrir PDF em nova aba';
+  meta.append(title, link);
+  preview.appendChild(meta);
+}
+
+async function uploadMedicalCertificateFile(file) {
+  if (!file) return;
+  const statusEl = $('student-medical-cert-status');
+  const allowed = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'];
+  if (!allowed.includes(file.type)) {
+    if (statusEl) statusEl.textContent = 'Formato inválido. Envie PDF, JPG, PNG ou WEBP.';
+    return;
+  }
+  if (file.size > 10 * 1024 * 1024) {
+    if (statusEl) statusEl.textContent = 'O arquivo excede o limite de 10 MB.';
+    return;
+  }
+  if (statusEl) statusEl.textContent = 'Enviando atestado médico...';
+  const formData = new FormData();
+  formData.append('file', file);
+  try {
+    const response = await fetch(`${API}/api/members/detail/medical-attachment`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${TOKEN}` },
+      body: formData
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+    renderMedicalCertificatePreview({ url: data.location, name: data.name || file.name, mime: data.mime_type || file.type });
+    if (statusEl) statusEl.textContent = 'Atestado anexado com sucesso. Clique em Salvar para confirmar no cadastro.';
+  } catch (error) {
+    if (statusEl) statusEl.textContent = `Erro ao enviar anexo: ${error.message}`;
+  }
+}
+
+function renderStudentViewAttachments(item = {}) {
+  const box = $('student-view-attachments');
+  if (!box) return;
+  box.replaceChildren();
+  if (!item.has_medical_pendency) {
+    const p = document.createElement('p');
+    p.textContent = 'Nenhuma pendência médica registrada.';
+    box.appendChild(p);
+    return;
+  }
+
+  const lines = document.createElement('div');
+  lines.className = 'student-view-attachment-summary';
+
+  const statusLine = document.createElement('p');
+  statusLine.innerHTML = `<strong>Pendência médica:</strong> Sim · <strong>Possui atestado médico:</strong> ${item.has_medical_certificate ? 'Sim' : 'Não'}`;
+  lines.appendChild(statusLine);
+
+  if (item.has_medical_certificate) {
+    const details = [];
+    if (item.medical_certificate_issued_at) details.push(`Emissão: ${dateOnly(item.medical_certificate_issued_at)}`);
+    if (item.medical_certificate_expires_at) details.push(`Validade: ${dateOnly(item.medical_certificate_expires_at)}`);
+    if (item.medical_certificate_doctor) details.push(`Médico/CRM: ${item.medical_certificate_doctor}`);
+    if (details.length) {
+      const metaP = document.createElement('p');
+      metaP.textContent = details.join(' · ');
+      lines.appendChild(metaP);
+    }
+
+    if (item.medical_certificate_url) {
+      const link = document.createElement('a');
+      link.href = item.medical_certificate_url;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.className = 'button secondary mini-action-btn medical-view-download-link';
+      link.textContent = `Abrir atestado (${item.medical_certificate_name || 'arquivo'})`;
+      lines.appendChild(link);
+    }
+  }
+
+  const notesText = plainText(item.medical_certificate_notes);
+  if (notesText && notesText !== '-') {
+    const notesP = document.createElement('p');
+    notesP.textContent = `Observações: ${notesText}`;
+    lines.appendChild(notesP);
+  }
+
+  box.appendChild(lines);
 }
 
 let availablePlans = [];
@@ -1005,13 +1168,25 @@ function openModal(item = {}) {
   setValue('student-city', item.city);
   setValue('student-state', item.state);
   setValue('student-country', item.country || 'Brasil');
-  const richIds = ['student-objective', 'student-allergies', 'student-medical', 'student-nutrition', 'student-notes'];
+  const richIds = ['student-objective', 'student-allergies', 'student-medical', 'student-nutrition', 'student-notes', 'student-medical-cert-notes'];
   AcademiaRichEditor.setScope(richIds, `member:${item.id || 'new'}`);
   setValue('student-objective', item.objective, { preserveDraft: true });
   setValue('student-allergies', item.allergies, { preserveDraft: true });
   setValue('student-medical', item.medical_notes, { preserveDraft: true });
   setValue('student-nutrition', item.nutrition_notes, { preserveDraft: true });
   setValue('student-notes', item.notes, { preserveDraft: true });
+  setValue('student-medical-cert-notes', item.medical_certificate_notes, { preserveDraft: true });
+  syncMedicalPendencyTab(Boolean(item.has_medical_pendency));
+  syncMedicalCertificateState(Boolean(item.has_medical_certificate));
+  setValue('student-medical-cert-issued', item.medical_certificate_issued_at ? String(item.medical_certificate_issued_at).slice(0, 10) : '');
+  setValue('student-medical-cert-expires', item.medical_certificate_expires_at ? String(item.medical_certificate_expires_at).slice(0, 10) : '');
+  setValue('student-medical-cert-doctor', item.medical_certificate_doctor || '');
+  if ($('student-medical-cert-status')) $('student-medical-cert-status').textContent = '';
+  renderMedicalCertificatePreview({
+    url: item.medical_certificate_url || '',
+    name: item.medical_certificate_name || '',
+    mime: item.medical_certificate_mime || ''
+  });
   AcademiaRichEditor.restoreDraft(richIds);
   setTimeout(() => $('student-name').focus(), 50);
 }
@@ -1024,7 +1199,14 @@ function closeModal() {
   setValue('student-enrollment-date', '');
   setValue('student-due-day', '13');
   setValue('student-plan', '');
-  ['student-objective', 'student-allergies', 'student-medical', 'student-nutrition', 'student-notes'].forEach((id) => AcademiaRichEditor.clearValue(id));
+  syncMedicalPendencyTab(false);
+  syncMedicalCertificateState(false);
+  setValue('student-medical-cert-issued', '');
+  setValue('student-medical-cert-expires', '');
+  setValue('student-medical-cert-doctor', '');
+  if ($('student-medical-cert-status')) $('student-medical-cert-status').textContent = '';
+  renderMedicalCertificatePreview({});
+  ['student-objective', 'student-allergies', 'student-medical', 'student-nutrition', 'student-notes', 'student-medical-cert-notes'].forEach((id) => AcademiaRichEditor.clearValue(id));
   selectPhoneCountry('+55');
 }
 
@@ -1057,7 +1239,7 @@ async function save(event) {
   const dueDay = parseInt(val('student-due-day'), 10) || 13;
   const planId = val('student-plan') || null;
 
-  const richIds = ['student-objective', 'student-allergies', 'student-medical', 'student-nutrition', 'student-notes'];
+  const richIds = ['student-objective', 'student-allergies', 'student-medical', 'student-nutrition', 'student-notes', 'student-medical-cert-notes'];
   let richValues;
   try {
     richValues = await AcademiaRichEditor.prepare(richIds);
@@ -1065,6 +1247,9 @@ async function save(event) {
     $('students-status').textContent = error.message;
     return;
   }
+
+  const hasMedicalPendency = Boolean($('student-has-medical-pendency')?.checked);
+  const hasMedicalCertificate = hasMedicalPendency && Boolean($('student-has-medical-certificate')?.checked);
 
   try {
     $('save-student-button').disabled = true;
@@ -1087,7 +1272,16 @@ async function save(event) {
         state: val('student-state') || null, country: val('student-country') || 'Brasil',
         address: structuredAddress() || null, objective: richValues['student-objective'] || null,
         allergies: richValues['student-allergies'] || null, medical_notes: richValues['student-medical'] || null,
-        nutrition_notes: richValues['student-nutrition'] || null, notes: richValues['student-notes'] || null
+        nutrition_notes: richValues['student-nutrition'] || null, notes: richValues['student-notes'] || null,
+        has_medical_pendency: hasMedicalPendency,
+        has_medical_certificate: hasMedicalCertificate,
+        medical_certificate_url: hasMedicalCertificate ? (val('student-medical-cert-url') || null) : null,
+        medical_certificate_name: hasMedicalCertificate ? (val('student-medical-cert-name') || null) : null,
+        medical_certificate_mime: hasMedicalCertificate ? (val('student-medical-cert-mime') || null) : null,
+        medical_certificate_issued_at: hasMedicalCertificate ? (val('student-medical-cert-issued') || null) : null,
+        medical_certificate_expires_at: hasMedicalCertificate ? (val('student-medical-cert-expires') || null) : null,
+        medical_certificate_doctor: hasMedicalCertificate ? (val('student-medical-cert-doctor') || null) : null,
+        medical_certificate_notes: hasMedicalPendency ? (richValues['student-medical-cert-notes'] || null) : null
       })
     });
     AcademiaRichEditor.markSaved(richIds);
@@ -1325,6 +1519,21 @@ $('student-search-toggle').onclick = () => {
 $('close-student-modal').onclick = closeModal;
 $('close-student-view-modal').onclick = closeStudentViewModal;
 document.querySelectorAll('.student-form-tab').forEach((button) => button.addEventListener('click', () => setStudentFormTab(button.dataset.studentTab)));
+$('student-has-medical-pendency')?.addEventListener('change', (event) => {
+  syncMedicalPendencyTab(event.target.checked);
+});
+$('student-cert-yes-btn')?.addEventListener('click', () => syncMedicalCertificateState(true));
+$('student-cert-no-btn')?.addEventListener('click', () => syncMedicalCertificateState(false));
+$('student-medical-cert-pick')?.addEventListener('click', () => $('student-medical-cert-file')?.click());
+$('student-medical-cert-file')?.addEventListener('change', (event) => {
+  const file = event.target.files?.[0];
+  event.target.value = '';
+  if (file) void uploadMedicalCertificateFile(file);
+});
+$('student-medical-cert-remove')?.addEventListener('click', () => {
+  renderMedicalCertificatePreview({});
+  if ($('student-medical-cert-status')) $('student-medical-cert-status').textContent = 'Anexo removido. Salve o cadastro para confirmar.';
+});
 document.querySelectorAll('[data-student-view-tab]').forEach((button) => button.addEventListener('click', () => setStudentViewTab(button.dataset.studentViewTab)));
 document.querySelectorAll('[data-student-info-tab]').forEach((button) => button.addEventListener('click', () => setStudentInfoTab(button.dataset.studentInfoTab)));
 $('student-view-new-assessment').onclick = openStudentAssessmentModal;
