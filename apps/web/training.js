@@ -695,7 +695,8 @@ function openExerciseForm(item = null) {
   t('exercise-active').checked = item ? item.is_active !== false : true;
   t('exercise-video-file').value = '';
   t('exercise-video-url').value = item?.video_url || '';
-  t('exercise-video-source').value = item?.video_url && !item.video_url.startsWith('/uploads/') ? 'link' : 'upload';
+  const isInternalMedia = Boolean(item?.video_url && (item.video_url.startsWith('/uploads/') || item.video_url.startsWith('/api/training/drive-media/')));
+  t('exercise-video-source').value = item?.video_url && !isInternalMedia ? 'link' : 'upload';
   setVideoSourceMode();
   if (item?.video_url) previewVideoLink(item.video_url);
   openTrainingModal('exercise-modal');
@@ -816,7 +817,8 @@ function previewVideoLink(value) {
     return;
   }
   const isLocalUpload = url.startsWith('/uploads/');
-  if (!isLocalUpload) {
+  const isDriveProxy = url.startsWith('/api/training/drive-media/');
+  if (!isLocalUpload && !isDriveProxy) {
     try {
       const parsed = new URL(url);
       if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('protocolo');
@@ -826,7 +828,8 @@ function previewVideoLink(value) {
       return;
     }
   }
-  const previewUrl = isLocalUpload ? `${TRAINING_API_BASE_URL}${url}` : url;
+  const resolved = window.AcademiaTrainingMedia?.resolveVideoUrl ? window.AcademiaTrainingMedia.resolveVideoUrl(url) : url;
+  const previewUrl = isLocalUpload ? url : resolved;
   if (window.AcademiaTrainingMedia?.isDirectGifUrl(url)) {
     clearVideoPreview();
     const image = t('exercise-media-preview');
@@ -839,7 +842,7 @@ function previewVideoLink(value) {
     preview.src = previewUrl;
     preview.hidden = false;
     preview.play().catch(() => {});
-    setVideoStatus(isLocalUpload ? 'Demonstração atual mantida. Escolha outro arquivo para substituir.' : 'Vídeo direto detectado. A demonstração será reproduzida em loop.');
+    setVideoStatus(isDriveProxy ? 'Vídeo do Google Drive vinculado (nuvem). Escolha outro arquivo ou cole um link para substituir.' : (isLocalUpload ? 'Demonstração atual mantida. Escolha outro arquivo para substituir.' : 'Vídeo direto detectado. A demonstração será reproduzida em loop.'));
   } else {
     clearVideoPreview();
     setVideoStatus(isLocalUpload ? 'Demonstração atual mantida. Escolha outro arquivo para substituir.' : 'Link salvo. Páginas de vídeo serão abertas em outra guia.');
@@ -876,7 +879,7 @@ async function createExercise() {
       }
     } else {
       videoUrl = t('exercise-video-url').value.trim();
-      if (videoUrl) {
+      if (videoUrl && !videoUrl.startsWith('/api/training/drive-media/') && !videoUrl.startsWith('/uploads/')) {
         const parsed = new URL(videoUrl);
         if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('link_video_invalido');
       }

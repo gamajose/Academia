@@ -27,6 +27,7 @@ const { handlePaymentWebhookRoutes } = require('./features/paymentWebhookRoutes'
 const { handleEditorRoutes } = require('./features/editorRoutes');
 const { handleAccessProfileRoutes } = require('./features/accessProfileRoutes');
 const { handlePublicInvoiceRoutes } = require('./features/publicInvoiceRoutes');
+const { handleDriveMediaRoutes } = require('./features/driveMediaRoutes');
 const { ensureServerHostConfiguration } = require('./lib/serverHostSetup');
 const { startPgProxy } = require('./lib/pgProxy');
 
@@ -254,7 +255,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && url.pathname === '/health') {
       try {
         await query('SELECT 1');
-        return send(req, res, 200, { status: 'ok', service: 'academia-api', database: 'ready', version: '0.8.0', uptime: process.uptime() });
+        return send(req, res, 200, { status: 'ok', service: 'academia-api', database: 'ready', version: '0.10.0', uptime: process.uptime() });
       } catch (error) {
         if (isDatabaseUnavailable(error)) return send(req, res, 503, { status: 'degraded', service: 'academia-api', database: 'unavailable', error: 'banco_indisponivel' });
         throw error;
@@ -280,6 +281,8 @@ const server = http.createServer(async (req, res) => {
     if (googleAuthHandled !== false) return googleAuthHandled;
 
     const helpers = { send: (response, status, data) => send(req, response, status, data), body, query };
+    const driveMediaHandled = await handleDriveMediaRoutes(req, res, url, helpers);
+    if (driveMediaHandled !== false) return driveMediaHandled;
     const paymentWebhookHandled = await handlePaymentWebhookRoutes(req, res, url, helpers);
     if (paymentWebhookHandled !== false) return paymentWebhookHandled;
     const publicInvoiceHandled = await handlePublicInvoiceRoutes(req, res, null, url, helpers);

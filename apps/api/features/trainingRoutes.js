@@ -2,6 +2,9 @@ const { recordAudit } = require('../lib/audit');
 const { normalizeLevel } = require('./trainingRules');
 const { hasModulePermission } = require('../lib/accessControl');
 const { reviewTrainingPlan, decideTrainingReview } = require('../services/trainingReviewService');
+const { isValidDriveProxyPath, normalizeDriveVideoSource } = require('../lib/googleDriveMedia');
+const { invalidateDriveMediaCache } = require('./driveMediaRoutes');
+const { syncDriveFolderExercises, DEFAULT_DRIVE_FOLDER_ID } = require('../scripts/import-exercise-drive');
 
 function canManageTrainingLevels(user) {
   return hasModulePermission(user, 'training');
@@ -33,6 +36,9 @@ function validVideoSource(value) {
   if (text.startsWith('/uploads/')) {
     const relative = text.slice('/uploads/'.length);
     return /^[A-Za-z0-9._/-]+$/.test(relative) && !relative.split('/').includes('..');
+  }
+  if (text.startsWith('/api/training/drive-media/')) {
+    return isValidDriveProxyPath(text);
   }
   try {
     const parsed = new URL(text);
@@ -202,12 +208,13 @@ async function handleTrainingRoutes(req, res, user, url, helpers) {
     const primaryMuscle = String(input.muscle_group_primary || input.muscle_group || '').trim();
     const secondaryMuscle = String(input.muscle_group_secondary || '').trim();
     if (!input.name || !primaryMuscle) return send(res, 400, { error: 'dados_invalidos' });
-    const videoUrl = String(input.video_url || '').trim();
+    const videoUrl = normalizeDriveVideoSource(input.video_url);
     if (videoUrl.length > 1000 || !validVideoSource(videoUrl)) return send(res, 400, { error: 'video_invalido' });
     const level = await resolveTrainingLevel(query, user.gym_id, input.level);
     const imageUrl = String(input.image_url || '').trim();
     if (imageUrl.length > 1000) return send(res, 400, { error: 'imagem_invalida' });
     const result = await query('INSERT INTO exercise_library (gym_id, name, muscle_group, muscle_group_primary, muscle_group_secondary, equipment, level, instructions, video_url, image_url) VALUES ($1, $2, $3, $3, $4, $5, $6, $7, $8, NULLIF($9, \'\')) RETURNING id, name, muscle_group, muscle_group_primary, muscle_group_secondary, equipment, level, instructions, video_url, image_url, is_active', [user.gym_id, input.name, primaryMuscle, secondaryMuscle || null, input.equipment || null, level, input.instructions || null, videoUrl || null, imageUrl]);
+    invalidateDriveMediaCache();
     await recordAudit(user, 'create', 'exercise', result.rows[0].id, { name: result.rows[0].name });
     return send(res, 201, result.rows[0]);
   }
@@ -219,7 +226,7 @@ async function handleTrainingRoutes(req, res, user, url, helpers) {
     const secondaryMuscle = String(input.muscle_group_secondary || '').trim();
     const name = String(input.name || '').trim();
     if (!input.id || name.length < 2 || name.length > 160 || !primaryMuscle) return send(res, 400, { error: 'dados_invalidos' });
-    const videoUrl = String(input.video_url || '').trim();
+    const videoUrl = normalizeDriveVideoSource(input.video_url);
     if (videoUrl.length > 1000 || !validVideoSource(videoUrl)) return send(res, 400, { error: 'video_invalido' });
     const level = await resolveTrainingLevel(query, user.gym_id, input.level);
     const result = await query(
@@ -232,6 +239,7 @@ async function handleTrainingRoutes(req, res, user, url, helpers) {
       [input.id, user.gym_id, name, primaryMuscle, secondaryMuscle, String(input.equipment || '').trim(), level, String(input.instructions || '').trim(), videoUrl, String(input.image_url || '').trim(), input.is_active !== false]
     );
     if (!result.rowCount) return send(res, 404, { error: 'exercicio_nao_encontrado' });
+    invalidateDriveMediaCache();
     await recordAudit(user, 'update', 'exercise', result.rows[0].id, { name: result.rows[0].name, is_active: result.rows[0].is_active });
     return send(res, 200, result.rows[0]);
   }
@@ -249,6 +257,29 @@ async function handleTrainingRoutes(req, res, user, url, helpers) {
     if (!result.rowCount) return send(res, 404, { error: 'exercicio_nao_encontrado' });
     await recordAudit(user, 'deactivate', 'exercise', result.rows[0].id, { name: result.rows[0].name });
     return send(res, 200, { status: 'exercicio_desativado', ...result.rows[0] });
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/training/exercises/sync-drive') {
+    if (!canManageTrainingLevels(user)) return send(res, 403, { error: 'sem_permissao' });
+    const input = await body(req);
+    const folderInput = String(input.folder || process.env.EXERCISE_DRIVE_FOLDER_ID || DEFAULT_DRIVE_FOLDER_ID).trim();
+    try {
+      const summary = await syncDriveFolderExercises({
+        client: { query },
+        gymId: user.gym_id,
+        folderInput
+      });
+      invalidateDriveMediaCache();
+      await recordAudit(user, 'sync_drive', 'exercise_library', user.gym_id, {
+        folder_id: summary.folder_id,
+        files: summary.files,
+        created: summary.created,
+        updated: summary.updated
+      });
+      return send(res, 200, summary);
+    } catch (error) {
+      return send(res, 400, { error: error.message || 'falha_sincronizacao_drive' });
+    }
   }
 
   if (req.method === 'POST' && url.pathname === '/api/training/profile') {

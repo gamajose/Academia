@@ -120,7 +120,7 @@ class SiteHandler(SimpleHTTPRequestHandler):
         length = int(self.headers.get('Content-Length', '0') or 0)
         payload = self.rfile.read(length) if length else None
         headers = {}
-        for header in ('Accept', 'Authorization', 'Content-Type', 'X-Access-Device-Key'):
+        for header in ('Accept', 'Authorization', 'Content-Type', 'X-Access-Device-Key', 'Range', 'If-None-Match'):
             value = self.headers.get(header)
             if value:
                 headers[header] = value
@@ -132,20 +132,33 @@ class SiteHandler(SimpleHTTPRequestHandler):
             method=self.command
         )
         try:
-            with request.urlopen(upstream_request, timeout=20) as upstream:
-                response_body = upstream.read()
+            with request.urlopen(upstream_request, timeout=30) as upstream:
                 self.send_response(upstream.status)
                 self.send_header('Content-Type', upstream.headers.get('Content-Type', 'application/json; charset=utf-8'))
-                self.send_header('Content-Length', str(len(response_body)))
+                for passthrough in ('Content-Length', 'Content-Range', 'Accept-Ranges', 'Cache-Control', 'ETag'):
+                    val = upstream.headers.get(passthrough)
+                    if val:
+                        self.send_header(passthrough, val)
                 self.end_headers()
-                self.wfile.write(response_body)
+                if self.command != 'HEAD':
+                    while True:
+                        chunk = upstream.read(65536)
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk)
         except error.HTTPError as upstream_error:
-            response_body = upstream_error.read() or b'{"error":"api_error"}'
+            response_body = b'' if self.command == 'HEAD' else (upstream_error.read() or b'{"error":"api_error"}')
             self.send_response(upstream_error.code)
             self.send_header('Content-Type', upstream_error.headers.get('Content-Type', 'application/json; charset=utf-8'))
-            self.send_header('Content-Length', str(len(response_body)))
+            for passthrough in ('Content-Range', 'Accept-Ranges', 'Cache-Control', 'ETag'):
+                val = upstream_error.headers.get(passthrough)
+                if val:
+                    self.send_header(passthrough, val)
+            if response_body:
+                self.send_header('Content-Length', str(len(response_body)))
             self.end_headers()
-            self.wfile.write(response_body)
+            if response_body:
+                self.wfile.write(response_body)
         except (error.URLError, TimeoutError, OSError):
             response_body = b'{"error":"api_indisponivel"}'
             self.send_response(502)
@@ -153,6 +166,11 @@ class SiteHandler(SimpleHTTPRequestHandler):
             self.send_header('Content-Length', str(len(response_body)))
             self.end_headers()
             self.wfile.write(response_body)
+
+    def do_HEAD(self):
+        if self.path.split('?', 1)[0].startswith('/api/'):
+            return self.proxy_api()
+        return super().do_HEAD()
 
     def do_GET(self):
         if self.path.split('?', 1)[0].startswith('/api/'):

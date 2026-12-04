@@ -95,6 +95,7 @@ async function main() {
   }
   if (!fs.existsSync(source)) throw new Error(`Pasta de exercicios nao encontrada: ${source}`);
 
+  const uploadRoot = path.resolve(process.env.EDITOR_UPLOAD_DIR || path.resolve(__dirname, '../../web/uploads'));
   const exerciseUploadDir = path.join(uploadRoot, 'exercises');
   fs.mkdirSync(exerciseUploadDir, { recursive: true });
   const pool = new Pool({ connectionString: dbUrl });
